@@ -4,6 +4,8 @@ services:
     container_name: aas-env
     environment:
       - SERVER_PORT=8081
+      - SPRING_CONFIG_ADDITIONAL_LOCATION=file:/application/application.properties
+      - SPRING_MONGODB_URI=mongodb://mongoAdmin:mongoPassword@mongo:27017/aas-env?authSource=admin
     volumes:
       - ./aas:/application/aas
       - ./basyx/aas-env.properties:/application/application.properties
@@ -26,6 +28,8 @@ services:
       - '8082:8080'
     environment:
       - SERVER_PORT=8080
+      - SPRING_CONFIG_ADDITIONAL_LOCATION=file:/workspace/config/application.yml
+      - SPRING_MONGODB_URI=mongodb://mongoAdmin:mongoPassword@mongo:27017/basyx?authSource=admin
     volumes:
       - ./basyx/aas-registry.yml:/workspace/config/application.yml
     restart: always
@@ -39,6 +43,8 @@ services:
       - '8083:8080'
     environment:
       - SERVER_PORT=8080
+      - SPRING_CONFIG_ADDITIONAL_LOCATION=file:/workspace/config/application.yml
+      - SPRING_MONGODB_URI=mongodb://mongoAdmin:mongoPassword@mongo:27017/basyx?authSource=admin
     volumes:
       - ./basyx/sm-registry.yml:/workspace/config/application.yml
     restart: always
@@ -50,6 +56,8 @@ services:
     container_name: aas-discovery
     environment:
       - SERVER_PORT=8081
+      - SPRING_CONFIG_ADDITIONAL_LOCATION=file:/application/application.properties
+      - SPRING_MONGODB_URI=mongodb://mongoAdmin:mongoPassword@mongo:27017/aas-discovery?authSource=admin
     volumes:
       - ./basyx/aas-discovery.properties:/application/application.properties
     ports:
