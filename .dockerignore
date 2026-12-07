@@ -21,4 +21,5 @@ env/
 
 # Project docs and local runtime files
 backend/
+pki/
 *.log

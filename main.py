@@ -43,17 +43,23 @@ from typing import Optional
 
 from asyncua import Client, Node, ua
 from asyncua.common.events import Event
+from asyncua.crypto.security_policies import SecurityPolicyBasic256Sha256
 from basyx_utils.client import AsyncBaSyxClient
 from common.helper import make_nodeid_string, variant_to_json_serializable
+from common.ua_security import prepare_client_certificate
 from config import (
     EVENT_QUEUE_MAXSIZE,
     UA_CONNECT_MAX_ATTEMPTS,
     UA_CONNECT_RETRY_BASE_DELAY,
     UA_ENDPOINT_URL,
+    UA_CLIENT_CERT_DIR,
     UA_MACHINE_INSTANCE_NODEID,
+    UA_PASSWORD,
     UA_PUBLISHING_INTERVAL,
     UA_RECONNECT_MAX_DELAY,
     UA_REQUEST_TIMEOUT,
+    UA_SECURITY_MODE,
+    UA_USERNAME,
 )
 from ua_job_aas import create_aas_for_job
 from ua_machine_aas import create_aas_for_identification
@@ -141,18 +147,58 @@ async def process_event(
     print(f"Received other event type, ignoring... EventType: {event.EventType.to_string()}")
 
 
-async def _connect_ua_client(client: Client) -> bool:
+def _configure_ua_client(client: Client) -> tuple[str, str] | None:
+    """Validate authentication settings and prepare the optional client certificate."""
+    if UA_SECURITY_MODE not in ("None", "SignAndEncrypt"):
+        raise ValueError("UA_SECURITY_MODE must be 'None' or 'SignAndEncrypt'")
+    if bool(UA_USERNAME) != bool(UA_PASSWORD) or (UA_USERNAME and not UA_USERNAME.strip()):
+        raise ValueError("UA_USERNAME and UA_PASSWORD must both be provided and non-empty")
+    if UA_USERNAME:
+        if UA_SECURITY_MODE != "SignAndEncrypt":
+            raise ValueError("Username/password authentication requires UA_SECURITY_MODE=SignAndEncrypt")
+        client.set_user(UA_USERNAME)
+        client.set_password(UA_PASSWORD)
+    if UA_SECURITY_MODE == "None":
+        return None
+
+    cert, key = prepare_client_certificate(UA_CLIENT_CERT_DIR, client.application_uri)
+    print(
+        "Warning: the OPC UA server certificate is obtained from discovery and is not independently trusted; "
+        "the encrypted connection is vulnerable to server impersonation."
+    )
+    return str(cert), str(key)
+
+
+async def _connect_ua_client(client: Client, certificate: tuple[str, str] | None = None) -> bool:
     """
     Connect to the OPC UA server, retrying with exponential backoff.
 
     Returns True on success, or False when UA_CONNECT_MAX_ATTEMPTS is exhausted.
     """
     attempt = 0
+    security_configured = certificate is None
     while True:
         attempt += 1
         try:
+            if not security_configured and certificate is not None:
+                await client.set_security(
+                    SecurityPolicyBasic256Sha256,
+                    certificate[0],
+                    certificate[1],
+                    mode=ua.MessageSecurityMode.SignAndEncrypt,
+                )
+                security_configured = True
             await client.connect(auto_reconnect=True, reconnect_max_delay=UA_RECONNECT_MAX_DELAY)
             return True
+        except (
+            ua.uaerrors.BadUserAccessDenied,
+            ua.uaerrors.BadIdentityTokenInvalid,
+            ua.uaerrors.BadIdentityTokenRejected,
+            ua.uaerrors.BadCertificateUntrusted,
+            ua.uaerrors.BadSecurityChecksFailed,
+        ) as ex:
+            print(f"OPC UA authentication or certificate was rejected: {ex!r}")
+            return False
         except Exception as ex:  # pylint: disable=broad-except
             print(f"Could not connect to OPC UA server {UA_ENDPOINT_URL} (attempt {attempt}): {ex!r}")
             if 0 < UA_CONNECT_MAX_ATTEMPTS <= attempt:
@@ -203,6 +249,15 @@ async def _read_machine_identification(machine_node: Node, di_index: int) -> dic
         prop_value: ua.DataValue = await prop.read_data_value()
         identification[prop_name.Text] = variant_to_json_serializable(prop_value.Value)
     return identification
+
+
+async def _warn_if_events_not_advertised(node: Node) -> None:
+    """Warn when the selected event source does not advertise event subscriptions."""
+    if ua.EventNotifier.SubscribeToEvents not in await node.read_event_notifier():
+        print(
+            f"Warning: event source {node.nodeid.to_string()} does not advertise SubscribeToEvents. "
+            "The server may accept the subscription without delivering events; check its event configuration."
+        )
 
 
 async def _find_job_management_node(
@@ -273,7 +328,8 @@ async def main() -> int:  # pylint: disable=too-many-statements
     basyx_client = AsyncBaSyxClient()
     exit_code = EXIT_CODE_ERROR
     try:
-        if not await _connect_ua_client(client):
+        certificate = _configure_ua_client(client)
+        if not await _connect_ua_client(client, certificate):
             return EXIT_CODE_ERROR
         print(f"Connected to OPC UA Server at {UA_ENDPOINT_URL}")
 
@@ -313,6 +369,7 @@ async def main() -> int:  # pylint: disable=too-many-statements
 
         job_order_results_node: Node = await job_manager_node.get_child(f"{machinery_jobs_index}:JobOrderResults")
         print(f"Found OPC for Machinery JobOrderResults node: {await job_order_results_node.read_display_name()}")
+        await _warn_if_events_not_advertised(job_order_results_node)
 
         references = await job_order_results_node.get_references(refs=ua.ObjectIds.GeneratesEvent)
         print(f"Found {len(references)} GeneratesEvent references from Machinery JobOrderResults node")
@@ -326,9 +383,7 @@ async def main() -> int:  # pylint: disable=too-many-statements
         event_type_displayname: ua.LocalizedText = await found_eventtype_node.read_display_name()
         print(f"Using EventType-NodeId's: {event_type_displayname.Text} [{event_type_nodeid}] for subscription")
 
-        subscription = await client.create_subscription(
-            period=UA_PUBLISHING_INTERVAL, handler=handler, publishing=True
-        )
+        subscription = await client.create_subscription(period=UA_PUBLISHING_INTERVAL, handler=handler, publishing=True)
         await subscription.subscribe_events(
             sourcenode=job_order_results_node, evtypes=[found_eventtype_node], where_clause_generation=True
         )

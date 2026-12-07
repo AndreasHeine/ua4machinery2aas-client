@@ -1,6 +1,7 @@
 services:
   ua4machinery2aas-client:
     container_name: ua4machinery2aas-client
+    hostname: ua4machinery2aas-client
     image: ghcr.io/andreasheine/ua4machinery2aas-client:main
     # build:
     #   context: .
@@ -13,11 +14,20 @@ services:
       BASYX_RETRY_BASE_DELAY: ${BASYX_RETRY_BASE_DELAY:-1}
       UA_ENDPOINT_URL: ${UA_ENDPOINT_URL:-opc.tcp://opcua.umati.app:4843}
       UA_REQUEST_TIMEOUT: ${UA_REQUEST_TIMEOUT:-4}
+      UA_USERNAME: ${UA_USERNAME:-}
+      UA_PASSWORD: ${UA_PASSWORD:-}
+      UA_SECURITY_MODE: ${UA_SECURITY_MODE:-None}
+      UA_CLIENT_CERT_DIR: /app/pki
       UA_MACHINE_INSTANCE_NODEID: ${UA_MACHINE_INSTANCE_NODEID:-nsu=http://MyControledMachine-Namespace/UA;s=MyControledMachine}
       UA_PUBLISHING_INTERVAL: ${UA_PUBLISHING_INTERVAL:-1000}
       UA_CONNECT_MAX_ATTEMPTS: ${UA_CONNECT_MAX_ATTEMPTS:-0}
       UA_RECONNECT_MAX_DELAY: ${UA_RECONNECT_MAX_DELAY:-5}
       EVENT_QUEUE_MAXSIZE: ${EVENT_QUEUE_MAXSIZE:-100}
+    volumes:
+      - ua-client-pki:/app/pki
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+
+volumes:
+  ua-client-pki:

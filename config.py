@@ -41,6 +41,10 @@ BASYX_RETRY_BASE_DELAY: float = _float_env("BASYX_RETRY_BASE_DELAY", 1.0)  # in 
 
 UA_ENDPOINT_URL: str = os.getenv("UA_ENDPOINT_URL", "opc.tcp://opcua.umati.app:4843")
 UA_REQUEST_TIMEOUT: int = _int_env("UA_REQUEST_TIMEOUT", 4)  # in seconds
+UA_USERNAME: str = os.getenv("UA_USERNAME", "admin")
+UA_PASSWORD: str = os.getenv("UA_PASSWORD", "pw1")
+UA_SECURITY_MODE: str = os.getenv("UA_SECURITY_MODE", "SignAndEncrypt")
+UA_CLIENT_CERT_DIR: str = os.getenv("UA_CLIENT_CERT_DIR", "pki")
 UA_MACHINE_INSTANCE_NODEID: str = os.getenv(
     "UA_MACHINE_INSTANCE_NODEID", "nsu=http://MyControledMachine-Namespace/UA;s=MyControledMachine"
 )

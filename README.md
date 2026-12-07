@@ -143,6 +143,10 @@ response body, because a validation error does not fix itself on a retry.
 |---|---|---|
 | `UA_ENDPOINT_URL` | `opc.tcp://opcua.umati.app:4843` | OPC UA server endpoint |
 | `UA_REQUEST_TIMEOUT` | `4` | Seconds (int) |
+| `UA_USERNAME` | empty | Optional OPC UA username; requires `UA_PASSWORD` and encrypted security |
+| `UA_PASSWORD` | empty | OPC UA password; supply via environment, not source control |
+| `UA_SECURITY_MODE` | `None` | `None` or `SignAndEncrypt` using `Basic256Sha256` |
+| `UA_CLIENT_CERT_DIR` | `pki` | Directory for the generated client certificate and private key (Compose uses `/app/pki`) |
 | `UA_MACHINE_INSTANCE_NODEID` | `nsu=http://MyControledMachine-Namespace/UA;s=MyControledMachine` | NodeId of the machine instance |
 | `UA_PUBLISHING_INTERVAL` | `1000` | Milliseconds (int, at least 10). Also the idle cadence of the event loop |
 | `UA_CONNECT_MAX_ATTEMPTS` | `0` | Initial connect attempts; `0` keeps retrying until the server answers |
@@ -151,6 +155,20 @@ response body, because a validation error does not fix itself on a retry.
 | `EVENT_QUEUE_MAXSIZE` | `100` | Events kept in the queue before the oldest one is dropped |
 
 Numeric variables are validated: an unparsable value is reported and the default is used instead of failing the start.
+
+For username/password authentication, set `UA_USERNAME`, `UA_PASSWORD`, and
+`UA_SECURITY_MODE=SignAndEncrypt`. Credentials are rejected if encryption is disabled.
+The client creates a persistent self-signed application certificate with URI and hostname
+subject alternative names in `UA_CLIENT_CERT_DIR`; trust the generated `client_cert.der`
+on the server if required. Protect `client_key.pem` and the certificate directory with
+appropriate filesystem permissions, especially on Windows. The Compose volume preserves
+the certificate across container restarts. If either file is missing or the pair is
+invalid, startup fails instead of silently replacing the client identity.
+
+**Security limitation:** the server certificate is obtained from endpoint discovery and
+is not independently verified. Encryption alone does not prevent server impersonation;
+use this mode only on a trusted network until server-certificate trust is configured.
+Do not put real passwords in Compose files, source control, or command-line arguments.
 
 ## Troubleshooting
 
@@ -161,6 +179,14 @@ Numeric variables are validated: an unparsable value is reported and the default
 - **`Event queue full (... events), dropped the oldest event`:** BaSyx is slower than the incoming OPC UA events.
 	Raise `EVENT_QUEUE_MAXSIZE` or fix the BaSyx connection; the total number of dropped events is printed at shutdown.
 - **No OPC UA events:** Verify `UA_MACHINE_INSTANCE_NODEID` and the namespace/model of the target server.
+	The client subscribes to `JobOrderResults` and filters for its first `GeneratesEvent` type; a log message
+	about raising an ISA-95 event does not by itself prove that this source publishes a matching notification.
+	Check the event's actual type and source, and that `JobOrderResults` has the `SubscribeToEvents` bit set
+	in its `EventNotifier` attribute. The client warns if that bit is not advertised, even if the server
+	accepts the subscription. Fix the server's event notifier and event routing if needed.
+- **Job events visible in another client but not here:** Check the user's `ReceiveEvents`
+	permission on both the event type and source. An anonymous session may be allowed to
+	subscribe but not receive those events.
 - **`Could not connect to OPC UA server ...`:** The client keeps retrying (unless `UA_CONNECT_MAX_ATTEMPTS` limits it),
 	which is useful when the OPC UA server starts after this container.
 - **Timeouts:** Increase `UA_REQUEST_TIMEOUT`/`AAS_REQUEST_TIMEOUT` and check server connectivity.

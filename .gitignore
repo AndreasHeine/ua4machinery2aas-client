@@ -2,6 +2,7 @@
 env
 .venv/
 venv/
+pki/
 
 # Python bytecode
 __pycache__/
